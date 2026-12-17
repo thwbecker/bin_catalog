@@ -219,6 +219,20 @@ check "-K leaves the focal mechanism type output unchanged" \
       $(cmp -s kp.s.dat kn.s.dat && cmp -s <(gawk '{NF=11;print}' kp.ds.dat) <(gawk '{NF=11;print}' kn.ds.dat) && echo 1 || echo 0)
 $bdir/bin_catalog -K -c k1.aki > /dev/null 2>&1
 check "bin_catalog rejects -K with CMT input" $( [ $? -ne 0 ] && echo 1 || echo 0)
+# several bins: -K must not change the focal mechanism type results of
+# any bin (ran2 shares state between seeds, so the bootstrap has to
+# run after all other inversions)
+# three clusters at the grid nodes 22/38, 23/39, 24/38
+gawk '{print}' k1.aki > k2.aki
+gawk '{$1=$8=sprintf("%.5f",$1+1); $2=$9=sprintf("%.5f",$2+1); $4=($4+40)%360; print}' k1.aki >> k2.aki
+gawk '{$1=$8=sprintf("%.5f",$1+2); $4=($4+80)%360; print}' k1.aki >> k2.aki
+kreg="-m 0 -M 10 -z 30 -Z -10 -l 22 -r 25 -b 38 -t 40 -d 1 -p 5 -F 2"
+$bdir/bin_catalog $kreg -K -o kb k2.aki 2> /dev/null
+$bdir/bin_catalog $kreg    -o kn k2.aki 2> /dev/null
+check "known plane: three bins in .sk.dat" $( [ $(grep -c . kb.1.1.sk.dat 2> /dev/null) -eq 3 ] && echo 1 || echo 0)
+check "-K leaves multi-bin focal mechanism type output unchanged" \
+      $(cmp -s kb.1.1.s.dat kn.1.1.s.dat && cmp -s kb.1.1.bs.dat kn.1.1.bs.dat && \
+	cmp -s <(gawk '{NF=11;print}' kb.1.1.ds.dat) <(gawk '{NF=11;print}' kn.1.1.ds.dat) && echo 1 || echo 0)
 
 echo "$nfail failure(s)"
 exit $nfail

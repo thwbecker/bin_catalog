@@ -23,30 +23,24 @@
 
 /*
 
-   known plane quantities for one bin (catalog->known_plane set, the
-   first plane of each event is the measured fault plane):
+   known plane quantities for one bin that need no random numbers,
+   computed right after the focal mechanism type inversions of that
+   bin (catalog->known_plane set, the first plane of each event is
+   the measured fault plane):
 
-   ks, dks, kstd_azi, kstd_phi   Michael on the measured planes with
-                                 bootstrap uncertainty
-   kmisfit[0..2]                 mean misfit angle on the measured
-                                 planes of ks, of the randomized
-                                 Michael tensor s, and of the
-                                 Vavrycuk fixed friction tensor def_s
-   vfrac                         fraction of events for which the
-                                 Vavrycuk fixed friction inversion
-                                 selected the measured plane; sel
-                                 holds its selected planes (selected
-                                 plane first), NULL if not computed
+   kmisfit[1..2]   mean misfit angle on the measured planes of the
+                   randomized Michael tensor s and of the Vavrycuk
+                   fixed friction tensor def_s
+   vfrac           fraction of events for which the Vavrycuk fixed
+                   friction inversion selected the measured plane;
+                   sel holds its selected planes (selected plane
+                   first), NULL if not computed
 
 */
-static void known_plane_stress_for_bin(struct bn *bin, int n, BC_CPREC *angles,
-				       BC_CPREC *weights, BC_CPREC *sel,
-				       long int *seed)
+static void known_plane_diagnostics_for_bin(struct bn *bin, int n, BC_CPREC *angles,
+					    BC_CPREC *weights, BC_CPREC *sel)
 {
   int j,j6,nsame;
-  solve_stress_michael_known_plane(n,angles,weights,BC_KNOWN_NBOOT,seed,
-				   bin->ks,bin->dks,&bin->kstd_azi,&bin->kstd_phi);
-  bin->kmisfit[0] = michael_mean_misfit_angle(n,angles,weights,bin->ks);
   bin->kmisfit[1] = michael_mean_misfit_angle(n,angles,weights,bin->s);
   if(sel){
     bin->kmisfit[2] = michael_mean_misfit_angle(n,angles,weights,bin->def_s);
@@ -65,6 +59,41 @@ static void known_plane_stress_for_bin(struct bn *bin, int n, BC_CPREC *angles,
   }
 }
 
+/*
+
+   Michael inversion on the measured planes with bootstrap
+   uncertainty for one bin: ks, dks, kstd_azi, kstd_phi, kmisfit[0]
+
+*/
+static void known_plane_stress_for_bin(struct bn *bin, int n, BC_CPREC *angles,
+				       BC_CPREC *weights, long int *seed)
+{
+  solve_stress_michael_known_plane(n,angles,weights,BC_KNOWN_NBOOT,seed,
+				   bin->ks,bin->dks,&bin->kstd_azi,&bin->kstd_phi);
+  bin->kmisfit[0] = michael_mean_misfit_angle(n,angles,weights,bin->ks);
+}
+
+/*
+
+   assign the angles and weights of the events of a bin, resizing the
+   arrays as needed
+
+*/
+static void assign_bin_angles(struct cat *catalog, struct bn *bin,
+			      BC_CPREC **angles, BC_CPREC **weights)
+{
+  int j,j6,iq;
+  *angles = (BC_CPREC *)realloc(*angles,bin->n*6*sizeof(BC_CPREC));
+  *weights = (BC_CPREC *)realloc(*weights,bin->n*sizeof(BC_CPREC));
+  if((!(*angles)) || (!(*weights)))
+    BC_MEMERROR("assign_bin_angles");
+  for(j=j6=0;j < bin->n;j++,j6+=6){
+    (*weights)[j] = bin->weight[j];
+    iq = (int)bin->quake[j];
+    assign_quake_angles((catalog->quake+iq),(*angles+j6));
+  }
+}
+
 /* 
    
    compute the stress tensor as expected from a Michael (1984, 1987)
@@ -78,7 +107,7 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
   BC_CPREC *angles,*weights,*sel,adotp[2],shape_ratio,fopt,mdotp,fmin,fmax,finc;
   BC_CPREC fr_best, fr_mean, fr_std, fr_16, fr_84;
   BC_BOOLEAN calc_fric_uncertainty;
-  long int kseed = -7;		/* separate seed for the known plane bootstrap */
+  long int kseed = -7;		/* seed for the known plane bootstrap, see below */
 #ifdef DEBUG
   int k;
   BC_CPREC dotp[2];
@@ -181,12 +210,29 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
 	kostrov->bin[i].dotp[2] = mdotp;
       }
       if(catalog->known_plane){
-	/* after the focal mechanism type inversions; the bootstrap uses
-	   its own random sequence, so that those are unchanged by the
-	   known plane option */
-	known_plane_stress_for_bin((kostrov->bin+i),kostrov->bin[i].n,angles,weights,
-				   (catalog->use_friction_solve)?(sel):(NULL),&kseed);
+	/* diagnostics without random numbers */
+	known_plane_diagnostics_for_bin((kostrov->bin+i),kostrov->bin[i].n,angles,weights,
+					(catalog->use_friction_solve)?(sel):(NULL));
       }
+    }
+  }
+  if(catalog->known_plane){
+    /*
+       the bootstrap of the known plane inversion is run in a second
+       pass, after the focal mechanism type inversions of all bins.
+       ran2 keeps part of its state in static variables that are
+       shared between all seeds, so interleaving the bootstrap with
+       the bin loop above would change the random sequences, and hence
+       the results, of the focal mechanism type inversions of later
+       bins. the first call with the negative kseed reinitializes
+       ran2, so the bootstrap results do not depend on the draws
+       before
+    */
+    for(i=0;i < kostrov->nxny;i++){
+      if(kostrov->bin[i].n < kostrov->nmin)
+	continue;
+      assign_bin_angles(catalog,(kostrov->bin+i),&angles,&weights);
+      known_plane_stress_for_bin((kostrov->bin+i),kostrov->bin[i].n,angles,weights,&kseed);
     }
   }
   free(angles);free(weights);
