@@ -496,3 +496,212 @@ void michael_assign_to_matrix(BC_CPREC *angles,int *nobs,BC_CPREC **slick,BC_CPR
   *amat = (BC_CPREC *) realloc(*amat, sizeof(BC_CPREC)*ndim*npar*(*nobs+1));
   if(!amat)BC_MEMERROR("assign to Michael mat, amat");
 }
+
+/*
+
+   known fault planes, as for field fault-slip data where the plane
+   and the slip sense are measured: Michael (1984) inversion on the
+   FIRST plane of each 6-block of angles only, no nodal plane sweep.
+
+   point estimate from all data (tensor norm normalized), and a
+   bootstrap estimate of the uncertainty from nboot resamples of the
+   events with replacement (as in Michael, 1987). each resample is
+   normalized before the statistics are computed
+
+   input:
+
+   nquakes   number of events
+   angles    6 * nquakes, strike/dip/rake of the measured plane first,
+             radians
+   weights   nquakes
+   nboot     number of bootstrap resamples, < 2 for none
+   seed      random number seed
+
+   output:
+
+   stress[6]      normalized stress tensor, r,t,p, tension positive
+   sig_stress[6]  bootstrap standard deviation of each component
+   std_azi        bootstrap circular standard deviation of the azimuth
+                  of the most compressive horizontal axis, degrees
+   std_phi        bootstrap standard deviation of the shape ratio phi
+                  (see stress_shape_ratio_phi)
+
+   uncertainties are NAN if nboot < 2 or fewer than two resamples
+   gave a finite solution
+
+*/
+void solve_stress_michael_known_plane(int nquakes, BC_CPREC *angles, BC_CPREC *weights,
+				      int nboot, long int *seed,
+				      BC_CPREC *stress, BC_CPREC *sig_stress,
+				      BC_CPREC *std_azi, BC_CPREC *std_phi)
+{
+  BC_CPREC *rangles,*rweights;
+  BC_CPREC bstress[6],sum[6],sum2[6];
+  BC_CPREC azi,phi,c2sum,s2sum,rbar,phisum,phisum2;
+  int iboot,nvalid,j,j6,idx,k;
+  BC_BOOLEAN finite_sol;
+
+  solve_stress_michael_specified_plane(nquakes,angles,weights,stress,BC_TRUE);
+  for(k=0;k < 6;k++)
+    sig_stress[k] = NAN;
+  *std_azi = NAN;
+  *std_phi = NAN;
+  if(nboot < 2)
+    return;
+
+  rangles  = (BC_CPREC *)malloc(sizeof(BC_CPREC)*6*nquakes);
+  rweights = (BC_CPREC *)malloc(sizeof(BC_CPREC)*nquakes);
+  if((!rangles) || (!rweights))
+    BC_MEMERROR("solve_stress_michael_known_plane");
+  for(k=0;k < 6;k++){
+    sum[k] = 0.0;
+    sum2[k] = 0.0;
+  }
+  c2sum = 0.0;
+  s2sum = 0.0;
+  phisum = 0.0;
+  phisum2 = 0.0;
+  nvalid = 0;
+  for(iboot=0;iboot < nboot;iboot++){
+    /* draw nquakes events with replacement */
+    for(j=j6=0;j < nquakes;j++,j6+=6){
+      idx = (int)(BC_RGEN(seed) * (BC_CPREC)nquakes);
+      if(idx >= nquakes)
+	idx = nquakes - 1;
+      memcpy((rangles+j6),(angles+idx*6),6*sizeof(BC_CPREC));
+      rweights[j] = weights[idx];
+    }
+    solve_stress_michael_specified_plane(nquakes,rangles,rweights,bstress,BC_TRUE);
+    /* resamples with too few distinct planes can be singular */
+    finite_sol = BC_TRUE;
+    for(k=0;k < 6;k++)
+      if(!finite(bstress[k]))
+	finite_sol = BC_FALSE;
+    if(!finite_sol)
+      continue;
+    for(k=0;k < 6;k++){
+      sum[k]  += bstress[k];
+      sum2[k] += bstress[k]*bstress[k];
+    }
+    /* axial data: average doubled angles */
+    azi = BC_D2R(stress_horizontal_azimuth(bstress));
+    c2sum += cos(2.0*azi);
+    s2sum += sin(2.0*azi);
+    phi = stress_shape_ratio_phi(bstress);
+    phisum  += phi;
+    phisum2 += phi*phi;
+    nvalid++;
+  }
+  if(nvalid > 1){
+    for(k=0;k < 6;k++)
+      sig_stress[k] = std_quick(nvalid,sum[k],sum2[k]);
+    rbar = sqrt(c2sum*c2sum + s2sum*s2sum)/(BC_CPREC)nvalid;
+    if(rbar > 1.0)
+      rbar = 1.0;
+    if(rbar > 0)
+      *std_azi = BC_R2D(sqrt(-2.0*log(rbar))/2.0);
+    else
+      *std_azi = 90.0;
+    *std_phi = std_quick(nvalid,phisum,phisum2);
+  }
+  if(nvalid < nboot)
+    fprintf(stderr,"solve_stress_michael_known_plane: %i out of %i bootstrap resamples not finite, skipped\n",
+	    nboot-nvalid,nboot);
+  free(rangles);
+  free(rweights);
+}
+
+/*
+
+   mean angle, in degrees, between the observed slip vector and the
+   shear traction predicted by stress (r,t,p storage, any trace) on
+   the FIRST plane of each 6-block of angles, weighted by weights.
+   uses the same fault normal and slip vector as the Michael design
+   matrix (michael_plane_rows), so a perfect fit gives zero
+
+*/
+BC_CPREC michael_mean_misfit_angle(int nquakes, BC_CPREC *angles, BC_CPREC *weights,
+				   BC_CPREC *stress)
+{
+  BC_CPREC a[3][5],sl[3],x[5],tau[3],tnorm,dotp,trace3,wsum,asum;
+  int iquake,iquake6,i,k;
+
+  /* Michael parameters EE, EN, EU, NN, NU of the deviatoric tensor */
+  trace3 = (stress[BC_RR]+stress[BC_TT]+stress[BC_PP])/3.0;
+  x[0] =  stress[BC_PP] - trace3;
+  x[1] = -stress[BC_TP];
+  x[2] =  stress[BC_RP];
+  x[3] =  stress[BC_TT] - trace3;
+  x[4] = -stress[BC_RT];
+  wsum = 0.0;
+  asum = 0.0;
+  for(iquake=iquake6=0;iquake < nquakes;iquake++,iquake6+=6){
+    michael_plane_rows((angles+iquake6),a,sl);
+    for(i=0;i < 3;i++){
+      tau[i] = 0.0;
+      for(k=0;k < 5;k++)
+	tau[i] += a[i][k]*x[k];
+    }
+    tnorm = sqrt(tau[0]*tau[0] + tau[1]*tau[1] + tau[2]*tau[2]);
+    if(tnorm > 0)
+      dotp = (tau[0]*sl[0] + tau[1]*sl[1] + tau[2]*sl[2])/tnorm;
+    else
+      dotp = 0.0;		/* no shear traction, counts as 90 degrees */
+    if(dotp > 1.0)
+      dotp = 1.0;
+    if(dotp < -1.0)
+      dotp = -1.0;
+    asum += weights[iquake] * BC_R2D(acos(dotp));
+    wsum += weights[iquake];
+  }
+  if(wsum > 0)
+    return asum/wsum;
+  else
+    return NAN;
+}
+
+/*
+
+   azimuth, in degrees from north within [0,180), of the most
+   compressive principal axis of the horizontal part of a stress
+   tensor (r,t,p storage, tension positive), i.e. a simple SHmax
+   estimate from the 2 x 2 horizontal sub-tensor
+
+*/
+BC_CPREC stress_horizontal_azimuth(BC_CPREC *stress)
+{
+  BC_CPREC snn,see,sne,azi;
+  snn =  stress[BC_TT];
+  see =  stress[BC_PP];
+  sne = -stress[BC_TP];
+  /* direction of the largest (least compressive) horizontal eigenvalue */
+  azi = 0.5*atan2(2.0*sne,snn-see);
+  /* most compressive axis is perpendicular */
+  azi = BC_R2D(azi) + 90.0;
+  while(azi < 0)
+    azi += 180.0;
+  while(azi >= 180.0)
+    azi -= 180.0;
+  return azi;
+}
+
+/*
+
+   shape ratio phi = (s2 - s3)/(s1 - s3) with s1 the most compressive
+   and s3 the least compressive principal stress (stress tensor in
+   r,t,p storage, tension positive). phi = 0 for s2 = s3, 1 for s2 =
+   s1. note that the Vavrycuk routines report R = 1 - phi
+
+*/
+BC_CPREC stress_shape_ratio_phi(BC_CPREC *stress)
+{
+  BC_CPREC eval[3],evec[9],tmp[6],denom;
+  int k;
+  for(k=0;k < 6;k++)
+    tmp[k] = stress[k];
+  calc_eigensystem_vec6(tmp,eval,evec,BC_FALSE,BC_FALSE); /* ascending */
+  denom = eval[0] - eval[2];
+  if(fabs(denom) < BC_EPS)
+    return NAN;
+  return (eval[1] - eval[2])/denom;
+}

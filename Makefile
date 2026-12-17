@@ -64,7 +64,7 @@ EIGEN_PROGS = $(BDIR)/eigen  \
 	$(BDIR)/eigenvalues3ds 
 
 #
-TEST_PROGS = $(BDIR)/test_eigen $(BDIR)/test_weights
+TEST_PROGS = $(BDIR)/test_eigen $(BDIR)/test_weights $(BDIR)/test_known_plane
 
 all: dirs libs progs eigen_progs test_progs
 
@@ -160,6 +160,10 @@ $(BDIR)/test_eigen: $(TDIR)/test_eigen.c $(CAT_OBJS)
 $(BDIR)/test_weights: $(TDIR)/test_weights.c $(CAT_OBJS) $(SINV_OBS)
 	$(CC) $(CFLAGS) $(TDIR)/test_weights.c $(INCLUDES)  $(CAT_OBJS) $(SINV_OBS) \
 	-o $(BDIR)/test_weights  $(EISLIB)   $(LDFLAGS)
+
+$(BDIR)/test_known_plane: $(TDIR)/test_known_plane.c $(CAT_OBJS) $(SINV_OBS)
+	$(CC) $(CFLAGS) $(TDIR)/test_known_plane.c $(INCLUDES)  $(CAT_OBJS) $(SINV_OBS) \
+	-o $(BDIR)/test_known_plane  $(EISLIB)   $(LDFLAGS)
 
 
 $(ODIR)/eigen.main.o: $(SDIR)/eigen_driver.c $(HFILES)

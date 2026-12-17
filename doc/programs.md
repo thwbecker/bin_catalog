@@ -34,10 +34,23 @@ bin_catalog [options] catalog_file
 | `-o, --out-prefix str` | output file prefix | kostrov |
 | `-x, --xy` | treat coordinates as Cartesian x, y | off |
 | `-c, --cmt` | read CMT format instead of AKI | off |
+| `-K, --known-plane` | the first plane of each AKI entry is taken as the fault plane, with known slip sense, as for field fault-slip data; adds a Michael inversion on those planes only, with bootstrap uncertainty, written to `.sk.dat`, and appends to `.ds.dat` the fraction of events for which the fixed friction Vavryčuk inversion selected the given plane (see [formats.md](formats.md)); AKI input only | off |
 
 Output files are named `prefix.dx.dy.nmc.*.dat` for the summations
 and `prefix.dx.dy.*.dat` for the stress tensors, with `nmc` the
 number of Monte Carlo realizations.
+
+With `--known-plane`, the inversions of the default mode are run as
+before and are not changed by the option. Note that the Vavryčuk
+(2014) method uses the friction coefficient only to choose between
+the two nodal planes; with the plane given, it would reduce to the
+Michael inversion on those planes, so the fixed friction result is
+mainly of interest as a comparison, together with the fraction of
+given planes that it selects. The Michael method assumes similar
+shear traction magnitudes on all planes, and the recovered tensor can
+differ somewhat from the one that generated the slip data even
+without noise when the planes are diverse; the misfit angle in
+`.sk.dat` gives an indication.
 
 ### `nsample_catalog`
 
@@ -114,4 +127,5 @@ catalogs and checks binning and sampling conventions, edge handling
 Vavryčuk inversion against reference values from the original MATLAB
 code, reproducibility of the stress output, and termination of the
 eigenvalue routines on non-finite input. `test/test_eigen.c` and
-`test/test_weights.c` are unit tests built into `bin/`.
+`test/test_weights.c` are unit tests built into `bin/`, as is
+`test/test_known_plane.c` for the `--known-plane` inversion.

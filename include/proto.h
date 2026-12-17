@@ -50,6 +50,7 @@ void setup_kostrov_points(struct cat *, int, FILE *);
 void clear_bins(struct cat *);
 void print_kostrov_bins(struct cat *, char *, unsigned short);
 void print_stress_tensors(struct cat *, char *);
+void print_known_plane_stress(struct cat *, char *);
 double kostrov_bdlon(int, struct kostrov_sum *);
 double kostrov_bdlat(int, struct kostrov_sum *);
 void print_summed_moment(struct cat *, char *);
@@ -128,6 +129,10 @@ void calc_stress_tensor_for_kbins(struct cat *);
 /* stress_inversion_michael.c */
 void solve_stress_michael_random_sweep(int, double *, double *, double *, double *, long int *, int);
 void solve_stress_michael_specified_plane(int, double *, double *, double *, unsigned short);
+void solve_stress_michael_known_plane(int, double *, double *, int, long int *, double *, double *, double *, double *);
+double michael_mean_misfit_angle(int, double *, double *, double *);
+double stress_horizontal_azimuth(double *);
+double stress_shape_ratio_phi(double *);
 void michael_solve_lsq(int, int, int, double *, double *, double *, double *);
 void my6stress2m3x3(double *, double [3][3]);
 void michael_assign_to_matrix(double *, int *, double **, double **);

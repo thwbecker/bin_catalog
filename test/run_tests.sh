@@ -132,6 +132,16 @@ else
 fi
 
 #
+# 12b: known fault plane Michael inversion (fault-slip data) and helpers
+#
+if [ -x $bdir/test_known_plane ];then
+    $bdir/test_known_plane > kp1.log 2>&1
+    check "known plane Michael inversion unit checks" $( [ $? -eq 0 ] && echo 1 || echo 0)
+else
+    echo "SKIP: $bdir/test_known_plane not built (make test_progs)"
+fi
+
+#
 # 13: events in the western half of the first column are used, also across the dateline
 #
 cluster -117.0 34.0 30 > c3.aki
@@ -175,6 +185,40 @@ EOF2
 $bdir/merge_catalog d2.aki d3.aki d4.aki > /dev/null 2>&1
 check "merge_catalog removes cross-catalog double" $( [ $(grep -c . d4.aki) -eq 2 ] && echo 1 || echo 0)
 check "merge_catalog keeps larger magnitude" $(gawk '{if($7==3.2)ok=1}END{print(ok+0)}' d4.aki)
+
+#
+# 20: known fault planes (-K): synthetic Wallace-Bott fault-slip data
+# from a normal faulting stress (s1 vertical, s3 horizontal at N30E),
+# hanging wall slip parallel to the resolved shear traction
+#
+gawk 'BEGIN{srand(5); pi=atan2(0,-1); d2r=pi/180
+    see=0.9*sin(30*d2r)^2-0.1*cos(30*d2r)^2; snn=0.9*cos(30*d2r)^2-0.1*sin(30*d2r)^2
+    sen=(0.9+0.1)*sin(30*d2r)*cos(30*d2r); suu=-0.8; seu=snu=0
+    for(i=0;i<40;i++){
+	st=rand()*360; dp=30+rand()*50; z=(st+90)*d2r; d=dp*d2r
+	ne=sin(z)*sin(d); nn=cos(z)*sin(d); nu=cos(d)
+	te=see*ne+sen*nn+seu*nu; tn=sen*ne+snn*nn+snu*nu; tu=seu*ne+snu*nn+suu*nu
+	sn=te*ne+tn*nn+tu*nu; he=te-sn*ne; hn=tn-sn*nn; hu=tu-sn*nu
+	rk=atan2(-he*sin(z)*cos(d)-hn*cos(z)*cos(d)+hu*sin(d), he*sin(st*d2r)+hn*cos(st*d2r))/d2r
+	printf("22.00000 38.00000 0 %.4f %.4f %.4f 5 22.00000 38.00000 %i\n",st,dp,rk,60*(i+1))}}' > k1.aki
+echo 22 38 | $bdir/psample_catalog -m 0 -M 10 -z 30 -Z -10 -p 5 -D 50 -F 1 -K -o kp k1.aki 2> /dev/null
+echo 22 38 | $bdir/psample_catalog -m 0 -M 10 -z 30 -Z -10 -p 5 -D 50 -F 1    -o kn k1.aki 2> /dev/null
+check "known plane: .sk.dat with 21 columns" \
+      $(gawk '{if(NF==21 && $7==22 && $8==38 && $9==40)ok=1}END{print(ok+0)}' kp.sk.dat 2> /dev/null)
+check "known plane: small misfit and SHmax std" \
+      $(gawk '{if($17 < 10 && $18 < 10 && $17 < $20)ok=1}END{print(ok+0)}' kp.sk.dat 2> /dev/null)
+# horizontal part: most compressive horizontal axis at N120E
+check "known plane: SHmax azimuth near N120E" \
+      $(gawk '{snn=$4;see=$6;sne=-$5; a=0.5*atan2(2*sne,snn-see)*57.29578+90; a=(a%180+180)%180;
+	      if(a>115 && a<125)ok=1}END{print(ok+0)}' kp.sk.dat 2> /dev/null)
+check "known plane: fraction column added to .ds.dat" \
+      $(gawk '{if(NF==12 && $12>=0 && $12<=1)ok=1}END{print(ok+0)}' kp.ds.dat 2> /dev/null)
+check "no -K: no .sk.dat, .ds.dat unchanged in format" \
+      $( [ ! -e kn.sk.dat ] && [ $(gawk '{print NF}' kn.ds.dat) -eq 11 ] && echo 1 || echo 0)
+check "-K leaves the focal mechanism type output unchanged" \
+      $(cmp -s kp.s.dat kn.s.dat && cmp -s <(gawk '{NF=11;print}' kp.ds.dat) <(gawk '{NF=11;print}' kn.ds.dat) && echo 1 || echo 0)
+$bdir/bin_catalog -K -c k1.aki > /dev/null 2>&1
+check "bin_catalog rejects -K with CMT input" $( [ $? -ne 0 ] && echo 1 || echo 0)
 
 echo "$nfail failure(s)"
 exit $nfail

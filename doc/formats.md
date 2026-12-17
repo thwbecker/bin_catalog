@@ -117,13 +117,34 @@ norm of the difference in the last column.
 ### `prefix.dx.dy.ds.dat` (Vavryčuk, fixed friction; `-F` ≥ 1)
 
 Columns 1-6 stress, 7-8 lon lat, 9 event count, 10 mean fault
-instability, 11 the friction used (0.6).
+instability, 11 the friction used (0.6). With `--known-plane`, column
+12 is the fraction of events for which the selected plane is the given
+(first) plane.
 
 ### `prefix.dx.dy.bs.dat` (Vavryčuk, best friction; `-F` ≥ 2)
 
 Columns 1-6 stress, 7-8 lon lat, 9 event count, 10 mean instability
 at the best friction, 11 best friction, 12 and 13 bootstrap mean and
 standard deviation of the best friction (0 unless `-F 4`).
+
+### `prefix.dx.dy.sk.dat` (Michael, given planes; `--known-plane`)
+
+Michael inversion using only the first plane of each AKI entry as the
+fault plane, with its slip sense. Uncertainties from 1000 bootstrap
+resamples of the events (`BC_KNOWN_NBOOT` in `include/catalog.h`).
+
+| Column | Content |
+| --- | --- |
+| 1-6 | stress tensor, normalized, tension positive |
+| 7, 8 | lon, lat |
+| 9 | number of events |
+| 10-15 | bootstrap standard deviation of each component |
+| 16 | norm of the standard deviation tensor |
+| 17 | mean angle between observed slip and predicted shear traction on the given planes, degrees |
+| 18 | bootstrap circular standard deviation of the azimuth of the most compressive horizontal axis of the 2 x 2 horizontal sub-tensor, degrees |
+| 19 | bootstrap standard deviation of the shape ratio φ = (σ2 - σ3)/(σ1 - σ3), σ1 most compressive |
+| 20 | mean misfit angle of the `.s.dat` tensor on the given planes, degrees |
+| 21 | the same for the `.ds.dat` tensor, nan for `-F 0` |
 
 For `nsample_catalog` the file names are the same with `nmc` = 0; for
 `psample_catalog` the summation files are `prefix.0.*.dat` and the

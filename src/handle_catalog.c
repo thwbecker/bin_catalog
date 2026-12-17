@@ -883,7 +883,11 @@ void clear_bins(struct cat *catalog)
       kostrov->bin[i].m[k] = kostrov->bin[i].mn[k]  = kostrov->bin[i].mnloc[k] =
 	kostrov->bin[i].smn[k] = 0.0;
       kostrov->bin[i].s[k] = kostrov->bin[i].ds[k] = NAN;
+      kostrov->bin[i].ks[k] = kostrov->bin[i].dks[k] = NAN;
     }
+    kostrov->bin[i].kstd_azi = kostrov->bin[i].kstd_phi = NAN;
+    kostrov->bin[i].kmisfit[0] = kostrov->bin[i].kmisfit[1] = kostrov->bin[i].kmisfit[2] = NAN;
+    kostrov->bin[i].vfrac = NAN;
   }
 }
 
@@ -1147,7 +1151,10 @@ void print_stress_tensors(struct cat *catalog, char *filename)
 	  fprintf(out1,"%8.4f ",kostrov->bin[i].def_s[k]);
 	fprintf(out1,"\t%8.3f %8.3f %12i",
 		kostrov_bdlon(i,kostrov),kostrov_bdlat(i,kostrov),kostrov->bin[i].n);
-	fprintf(out1,"\t%8.4f\t%5.3f\n",kostrov->bin[i].dotp[1],BC_FRIC_DEF); 
+	if(catalog->known_plane)	/* add the fraction of given planes that were selected */
+	  fprintf(out1,"\t%8.4f\t%5.3f\t%6.4f\n",kostrov->bin[i].dotp[1],BC_FRIC_DEF,kostrov->bin[i].vfrac);
+	else
+	  fprintf(out1,"\t%8.4f\t%5.3f\n",kostrov->bin[i].dotp[1],BC_FRIC_DEF);
       }
     fclose(out1);
     fprintf(stderr,"print_stress_tensors: def. friction %.3f  stress tensors in %s, %i out of %i cells filled\n",
@@ -1174,8 +1181,59 @@ void print_stress_tensors(struct cat *catalog, char *filename)
 	      mean_fric,outname1,m,kostrov->nxny);
     }
   }
+  if(catalog->known_plane)
+    print_known_plane_stress(catalog,filename);
 
   
+}
+
+/*
+
+   stress tensors from the Michael inversion on the given (first)
+   planes, written to filename.sk.dat:
+
+   1-6    tensor rr rt rp tt tp pp, normalized, tension positive
+   7-8    lon lat
+   9      number of events
+   10-15  bootstrap standard deviation of each component
+   16     norm of the standard deviation tensor
+   17     mean misfit angle [deg] of this tensor on the given planes
+   18     bootstrap circular std of the SHmax azimuth [deg]
+   19     bootstrap std of the shape ratio phi
+   20     mean misfit angle [deg] of the randomized Michael tensor
+          (.s.dat) on the given planes
+   21     same for the Vavrycuk fixed friction tensor (.ds.dat), nan
+          for -F 0
+
+*/
+void print_known_plane_stress(struct cat *catalog, char *filename)
+{
+  FILE *out1;
+  int i,k,m;
+  char outname1[BC_CHAR_LEN];
+  struct kostrov_sum *kostrov;
+  kostrov = catalog->sum;
+  snprintf(outname1,BC_CHAR_LEN,"%s.sk.dat",filename);
+  out1 = myopen(outname1,"w","print_known_plane_stress");
+  m = 0;
+  for(i=0;i < kostrov->nxny;i++){
+    if((kostrov->bin[i].n < kostrov->nmin) || (!finite(kostrov->bin[i].ks[0])))
+      continue;
+    m++;
+    for(k=0;k < 6;k++)
+      fprintf(out1,"%8.4f ",kostrov->bin[i].ks[k]);
+    fprintf(out1,"\t%8.3f %8.3f %12i",
+	    kostrov_bdlon(i,kostrov),kostrov_bdlat(i,kostrov),kostrov->bin[i].n);
+    for(k=0;k < 6;k++)
+      fprintf(out1,"%8.4f ",kostrov->bin[i].dks[k]);
+    fprintf(out1,"\t%8.4f",tensor6_norm(kostrov->bin[i].dks));
+    fprintf(out1,"\t%7.2f %7.2f %7.4f",kostrov->bin[i].kmisfit[0],
+	    kostrov->bin[i].kstd_azi,kostrov->bin[i].kstd_phi);
+    fprintf(out1,"\t%7.2f %7.2f\n",kostrov->bin[i].kmisfit[1],kostrov->bin[i].kmisfit[2]);
+  }
+  fclose(out1);
+  fprintf(stderr,"print_known_plane_stress: Michael stress for given planes in %s, %i out of %i cells filled\n",
+	  outname1,m,kostrov->nxny);
 }
 
 /* print coordinates in degree */

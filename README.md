@@ -25,6 +25,9 @@ helpers for plotting.
   random sweeps over the choice of nodal plane, and after Vavryčuk
   (2014), at fixed friction and with a scan for the friction that
   maximizes fault instability, including a bootstrap on the latter.
+  For field fault-slip data, where the fault plane and slip sense are
+  measured, `--known-plane` adds a Michael inversion on the given
+  planes with a bootstrap uncertainty.
 - Merges catalogs, converts moment tensor catalogs to best fitting
   double couples or to moment and magnitude lists, computes auxiliary
   planes, and fits Gutenberg-Richter b values with several estimators.

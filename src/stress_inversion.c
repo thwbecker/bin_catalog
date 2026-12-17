@@ -21,6 +21,50 @@
 
  */
 
+/*
+
+   known plane quantities for one bin (catalog->known_plane set, the
+   first plane of each event is the measured fault plane):
+
+   ks, dks, kstd_azi, kstd_phi   Michael on the measured planes with
+                                 bootstrap uncertainty
+   kmisfit[0..2]                 mean misfit angle on the measured
+                                 planes of ks, of the randomized
+                                 Michael tensor s, and of the
+                                 Vavrycuk fixed friction tensor def_s
+   vfrac                         fraction of events for which the
+                                 Vavrycuk fixed friction inversion
+                                 selected the measured plane; sel
+                                 holds its selected planes (selected
+                                 plane first), NULL if not computed
+
+*/
+static void known_plane_stress_for_bin(struct bn *bin, int n, BC_CPREC *angles,
+				       BC_CPREC *weights, BC_CPREC *sel,
+				       long int *seed)
+{
+  int j,j6,nsame;
+  solve_stress_michael_known_plane(n,angles,weights,BC_KNOWN_NBOOT,seed,
+				   bin->ks,bin->dks,&bin->kstd_azi,&bin->kstd_phi);
+  bin->kmisfit[0] = michael_mean_misfit_angle(n,angles,weights,bin->ks);
+  bin->kmisfit[1] = michael_mean_misfit_angle(n,angles,weights,bin->s);
+  if(sel){
+    bin->kmisfit[2] = michael_mean_misfit_angle(n,angles,weights,bin->def_s);
+    nsame = 0;
+    for(j=j6=0;j < n;j++,j6+=6){
+      /* sel is a copy of angles with the planes swapped where the
+	 second plane was selected, so equality is exact */
+      if((sel[j6] == angles[j6]) && (sel[j6+1] == angles[j6+1]) &&
+	 (sel[j6+2] == angles[j6+2]))
+	nsame++;
+    }
+    bin->vfrac = (BC_CPREC)nsame/(BC_CPREC)n;
+  }else{
+    bin->kmisfit[2] = NAN;
+    bin->vfrac = NAN;
+  }
+}
+
 /* 
    
    compute the stress tensor as expected from a Michael (1984, 1987)
@@ -31,9 +75,10 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
 {
   struct kostrov_sum *kostrov;
   int i,j,j6,iq,opt;
-  BC_CPREC *angles,*weights,adotp[2],shape_ratio,fopt,mdotp,fmin,fmax,finc;
+  BC_CPREC *angles,*weights,*sel,adotp[2],shape_ratio,fopt,mdotp,fmin,fmax,finc;
   BC_CPREC fr_best, fr_mean, fr_std, fr_16, fr_84;
   BC_BOOLEAN calc_fric_uncertainty;
+  long int kseed = -7;		/* separate seed for the known plane bootstrap */
 #ifdef DEBUG
   int k;
   BC_CPREC dotp[2];
@@ -46,6 +91,7 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
   }
   angles = (BC_CPREC *)malloc(6*sizeof(BC_CPREC));
   weights = (BC_CPREC *)malloc(sizeof(BC_CPREC));
+  sel = NULL;			/* Vavrycuk plane selection, only for known planes */
 
   for(i=0;i < kostrov->nxny;i++){	
     /* 
@@ -60,6 +106,11 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
 #endif
       angles = (BC_CPREC *)realloc(angles,kostrov->bin[i].n*6*sizeof(BC_CPREC));
       weights = (BC_CPREC *)realloc(weights,kostrov->bin[i].n*sizeof(BC_CPREC));
+      if(catalog->known_plane && catalog->use_friction_solve){
+	sel = (BC_CPREC *)realloc(sel,kostrov->bin[i].n*6*sizeof(BC_CPREC));
+	if(!sel)
+	  BC_MEMERROR("calc_stress_tensor_for_kbins");
+      }
 
       for(j=j6=0;j < kostrov->bin[i].n;j++,j6+=6){ /* assign */
 	weights[j] = kostrov->bin[i].weight[j]; /* weight of this
@@ -94,7 +145,7 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
 	/* Vavrycuk , default fixed friction -> def_s, dotp[1] */
 	stress_inversion_vavrycuk(kostrov->bin[i].n,angles,weights,BC_FRIC_DEF,BC_FRIC_DEF,1.0,
 				BC_VI_ITER,BC_VI_NREAL,&catalog->seed,
-				kostrov->bin[i].def_s,&shape_ratio,&fopt,&mdotp,NULL,
+				kostrov->bin[i].def_s,&shape_ratio,&fopt,&mdotp,sel,
 				BC_STRESS_NORM_TENSOR);
 	kostrov->bin[i].dotp[1] = mdotp;
       }
@@ -129,8 +180,17 @@ void calc_stress_tensor_for_kbins(struct cat *catalog)
 	}
 	kostrov->bin[i].dotp[2] = mdotp;
       }
+      if(catalog->known_plane){
+	/* after the focal mechanism type inversions; the bootstrap uses
+	   its own random sequence, so that those are unchanged by the
+	   known plane option */
+	known_plane_stress_for_bin((kostrov->bin+i),kostrov->bin[i].n,angles,weights,
+				   (catalog->use_friction_solve)?(sel):(NULL),&kseed);
+      }
     }
   }
   free(angles);free(weights);
+  if(sel)
+    free(sel);
 }
 

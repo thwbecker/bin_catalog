@@ -135,6 +135,7 @@
 /* two bail crit */
 #define BC_MICHAEL_RSWEEP_MAX 50000	/* max sweep number for random sampling */
 #define BC_MICHAEL_RACC 1e-4	/* random sweep accuracy */
+#define BC_KNOWN_NBOOT 1000	/* bootstrap resamples, known plane Michael inversion */
 
 #define __BC_DEFINES_DEFINED__
 
@@ -193,6 +194,11 @@ struct bn{
   float mean_best_fric,std_best_fric,best_fric;
   BC_CPREC def_s[6],best_s[6];		/* default friction and best friction detemined stress */
   BC_CPREC *weight;
+  /* known fault plane (first plane) inversion, see known_plane in struct cat */
+  BC_CPREC ks[6],dks[6];		/* Michael stress on the given planes, bootstrap std */
+  BC_CPREC kstd_azi,kstd_phi;		/* bootstrap std of SHmax azimuth [deg] and shape ratio phi */
+  BC_CPREC kmisfit[3];			/* mean misfit angle [deg] on the given planes of ks, s, def_s */
+  BC_CPREC vfrac;			/* fraction of given planes picked by the fixed friction Vavrycuk inversion */
 };
 /* kostrov summation structure */
 struct kostrov_sum{
@@ -228,6 +234,9 @@ struct cat{
   BC_CPREC tcenter,tmin,tmax,trange;
   /* 0: lon-lat coordinates 1: x(e.g. distance along profile)-y(e.g. depth) coordinates */
   BC_BOOLEAN is_xy,use_friction_solve;
+  /* the first plane of each AKI entry is the actual fault plane with
+     known slip sense, e.g. field fault-slip data */
+  BC_BOOLEAN known_plane;
   BC_BOOLEAN dtree_init;
   /* for random numbers */
   long int seed;

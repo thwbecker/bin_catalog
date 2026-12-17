@@ -47,6 +47,9 @@ static void usage(char *name, struct kostrov_sum *k, int use_aki,
   fprintf(stderr,"  -o, --out-prefix str     output filename prefix                   [%s]\n",out_istring);
   fprintf(stderr,"  -x, --xy                 treat coordinates as Cartesian x y       [%s]\n",is_xy?"on":"off");
   fprintf(stderr,"  -c, --cmt                read CMT format instead of AKI           [%s]\n",use_aki?"off":"on");
+  fprintf(stderr,"  -K, --known-plane        first AKI plane is the fault plane with known\n");
+  fprintf(stderr,"                           slip sense (fault-slip data); adds a Michael\n");
+  fprintf(stderr,"                           inversion on those planes, prefix.*.sk.dat  [off]\n");
   fprintf(stderr,"  -h, --help               print this help and exit\n");
 }
 
@@ -94,10 +97,11 @@ int main(int argc, char **argv)
     {"out-prefix",     required_argument, NULL, 'o'},
     {"xy",             no_argument,       NULL, 'x'},
     {"cmt",            no_argument,       NULL, 'c'},
+    {"known-plane",    no_argument,       NULL, 'K'},
     {"help",           no_argument,       NULL, 'h'},
     {NULL, 0, NULL, 0}
   };
-  while((c = getopt_long(argc,argv,"m:M:z:Z:p:D:w:F:o:xch",
+  while((c = getopt_long(argc,argv,"m:M:z:Z:p:D:w:F:o:xchK",
 			 long_options,NULL)) != -1){
     switch(c){
     case 'm': BC_OPT_SCAN(BC_PREC_FMT,&kostrov->minmag); break;
@@ -111,6 +115,7 @@ int main(int argc, char **argv)
     case 'o': snprintf(out_istring,sizeof(out_istring),"%s",optarg); break;
     case 'x': catalog->is_xy = BC_TRUE; break;
     case 'c': use_aki = BC_FALSE; break;
+    case 'K': catalog->known_plane = BC_TRUE; break;
     case 'h':
     default:
       usage(argv[0],kostrov,(int)use_aki,use_weights,(int)catalog->is_xy,
@@ -125,6 +130,10 @@ int main(int argc, char **argv)
     exit(-1);
   }
   catalog_file = argv[optind];
+  if(catalog->known_plane && (!use_aki)){
+    fprintf(stderr,"%s: --known-plane needs AKI input with the fault plane given\n",argv[0]);
+    exit(-1);
+  }
 
   if(!has_dy)			/* default dy to dx unless set with -y */
     kostrov->dy = kostrov->dx;
